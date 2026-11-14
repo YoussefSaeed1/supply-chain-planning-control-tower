@@ -1,6 +1,8 @@
 # Supply Chain Planning | MRP & MPS Control Tower
 
-**End-to-End Supply Chain Planning Analytics**
+**Business question:** Which material shortages will block production, and which purchase orders must be placed first?
+
+**Answer:** 21 of 65 materials face a shortage, 9 of them critical, and 21 recommended POs should already have been placed. Material limits cut executable production to 95.9% of the plan, and line P2-B peaks at 119% capacity in W07.
 
 An interactive control tower that connects demand, Master Production Scheduling (MPS), BOM explosion, Material Requirements Planning (MRP), inventory, procurement, supplier risk and production capacity, to identify material shortages and improve production readiness.
 
