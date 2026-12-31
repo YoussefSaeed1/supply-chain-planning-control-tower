@@ -25,58 +25,67 @@ SC.agg=function(v){ // shared headline numbers
 };
 // ---------------- OVERVIEW
 SC.init.overview=function(root){
-  const k=SC.el('div','sc-kpis pri');k.id='ov-kpis';const k2=SC.el('div','sc-kpis sm');root.append(k,k2);
-  const g=SC.grid(root);
-  SC.ov={k,k2,
-    trend:SC.card(g,{w:'w8',title:'Demand vs planned production',note:'Weekly cases. Planned production = what the MPS requires (demand + safety stock − FG inventory, rounded to batch size). Executable production = what is feasible after material constraints.'}),
-    health:SC.card(g,{w:'w4',title:'Planning health',note:'Thresholds are defined on each row. Click a row to open its page.'}),
-    top:SC.card(g,{w:'w4',title:'Top 10 material shortages',note:'Ranked by shortage value (EGP); shortage = net requirement whose order date has already passed.'}),
-    inv:SC.card(g,{w:'w4',title:'Inventory status',note:'Materials by inventory status at the first week in view. Low coverage = coverage shorter than lead time. Click to open Inventory.'}),
-    cap:SC.card(g,{w:'w4',title:'Capacity utilization by plant',note:'Required ÷ available hours. Click a plant to drill into its lines.'}),
-    alerts:SC.card(g,{w:'w12',title:'Critical alerts',note:'Generated from the current filter selection. Click an alert to open the underlying exception.'})};
-  SC.ov.alerts.body.className='';
+  const chain=SC.el('div','sc-chain');chain.setAttribute('aria-label','Planning chain');root.append(chain);
+  const g=SC.grid(root),col=SC.el('div','sc-stack');
+  SC.ov={chain,
+    first:SC.card(g,{w:'w8',title:'Order these first',note:'Materials that are already short, critical ones first. The order date has passed, so a normal order cannot arrive in time. Click one to see its supplier, open orders and products.'}),
+    health:(g.append(col),SC.card(col,{title:'Planning health',note:'Click a row to open its page.'})),
+    inv:SC.card(col,{title:'Stock position',note:'Materials by status in the first week in view.',h:130}),
+    trend:SC.card(g,{w:'w8',title:'Production the material shortage blocks',note:'Weekly cases. Planned is what the MPS requires. Executable is what the available materials allow. The red area is the gap.',h:230}),
+    cap:SC.card(g,{w:'w4',title:'Busiest lines',note:'Peak week of each line, required ÷ available hours. Click to open the line.',h:230}),
+    sup:SC.card(g,{w:'w6',title:'Shortage value by supplier',note:'Click to open the supplier.'}),
+    late:SC.card(g,{w:'w6',title:'Late orders to chase',note:'Open value of the largest late POs. Click to open the supplier.'}),
+    alerts:SC.card(g,{w:'w12',title:'All alerts'})};
+  const al=SC.ov.alerts,d=SC.el('details','sc-details');SC.ov.sum=SC.el('summary');al.body.className='';d.append(SC.ov.sum,al.body);al.h3.remove();al.append(d);
 };
 SC.draw.overview=function(v){
-  const M=v.M,a=SC.agg(v),o=SC.ov,F=v.F;
+  const M=v.M,a=SC.agg(v),o=SC.ov;
   const dTone=(x,g,w)=>x<=g?'ok':x<=w?'warn':'bad';
-  const attain=a.attain;
-  SC.kpis(o.k,[
-   {label:'Total demand',value:f.c(a.demand),sub:'cases · final demand',tip:'Final demand = max(forecast, customer orders), summed over the selected weeks',go:()=>SC.go('mps')},
-   {label:'Planned production',value:f.c(a.planned),sub:`executable ${f.c(a.exec)} · attainment ${f.p1(attain)}`,tone:attain>=98?'ok':attain>=92?'warn':'bad',tip:'Planned production = MPS requirement (demand + safety stock − FG inventory, rounded up to batch size). Executable production = feasible after material constraints. Plan attainment = executable ÷ planned.',go:()=>SC.go('mps')},
-   {label:'Material availability',value:f.p0(a.avail),sub:`${a.nMat-a.shortMats.size} of ${a.nMat} materials fully covered`,tone:a.avail>=90?'ok':a.avail>=75?'warn':'bad',go:()=>SC.go('mrp'),tip:'Share of materials with no shortage in the selected period'},
-   {label:'Critical shortages',value:f.n(a.critMats.size),sub:`${a.shortMats.size} materials in shortage`,tone:a.critMats.size?'bad':'ok',go:()=>SC.go('short',{risk:'Critical'}),tip:'Materials with a shortage and High criticality (the order date has already passed)'},
-   {label:'Open purchase requirements',value:f.egp(a.needV),sub:`${a.need.length} POs · ${f.egp(SC.sum(a.urgent,r=>r.EstPurchaseValue))} due now`,tone:a.immed.length?'bad':'neutral',go:()=>SC.go('proc'),tip:'Value of recommended POs from MRP net requirements; “due now” = order date passed or within 7 days'},
-   {label:'Capacity utilization',value:f.p0(a.util),sub:`${a.overLW.length} line-weeks over 100%`,tone:a.util>95?'bad':a.util>80?'warn':'ok',go:()=>SC.go('cap'),tip:'Required ÷ available line hours'}]);
-  SC.kpis(o.k2,[
-   {label:'Avg inventory coverage',value:f.wks(a.cov),sub:'available ÷ avg weekly requirement',tone:'neutral',go:()=>SC.go('inv')},
-   {label:'Materials at risk',value:f.n(a.riskMats.size),sub:'not yet short · order due ≤14 days or near safety stock',tone:a.riskMats.size>10?'warn':'ok',go:()=>SC.go('mrp'),tip:'MRP status At Risk: a recommended PO is due within 14 days, or projected stock is close to safety stock. Excludes materials already in shortage.'},
-   {label:'High-risk suppliers',value:f.n(a.hiSup.length),sub:`of ${v.sups.length} suppliers · ${a.latePOs.length} late POs`,tone:a.hiSup.length?'warn':'ok',go:()=>SC.go('sup')}],true);
+  const peak=[...v.cap].sort((x,y)=>y.util-x.util)[0];
+  const step=(label,value,sub,tone,go,tip)=>{const b=SC.el('button','sc-step '+tone);b.type='button';b.title=tip||'';b.append(SC.el('span','l',label),SC.el('span','v',value),SC.el('span','s',sub));b.addEventListener('click',go);return b};
+  o.chain.replaceChildren(
+   step('Customers need',f.c(a.demand),'cases over the horizon','ok',()=>SC.go('mps'),'Final demand = max(forecast, customer orders)'),
+   step('We plan to make',f.c(a.planned),'cases, in full batches','ok',()=>SC.go('mps'),'MPS requirement: demand + safety stock − FG inventory, rounded up to batch size'),
+   step('Materials short',`${a.shortMats.size} of ${a.nMat}`,`${a.critMats.size} of them critical`,a.shortMats.size?'bad':'ok',()=>SC.go('short'),'Materials with a net requirement whose order date has already passed'),
+   step('Orders overdue',f.n(a.immed.length),`${f.egp(SC.sum(a.immed,r=>r.EstPurchaseValue))} to place now`,a.immed.length?'bad':'ok',()=>SC.go('proc'),'Recommended POs whose order date has passed'),
+   step('Capacity peak',peak?f.p0(peak.util):'—',peak?`line ${peak.ProductionLine} in ${SC.short(peak.Week)}`:'no lines in view',peak&&peak.util>100?'warn':'ok',()=>SC.go('cap'),'Highest required ÷ available hours in one line-week'),
+   step('We can build',f.p1(a.attain),`of the plan, ${f.c(a.exec)} cases`,a.attain>=98?'ok':a.attain>=92?'warn':'bad',()=>SC.go('mps'),'Executable ÷ planned production'));
+  // order first
+  const mats=d3.rollups(a.shortRows,rs=>({v:SC.sum(rs,r=>r.shortV),q:SC.sum(rs,r=>r.ShortageQty),m:rs[0],late:d3.max(rs,r=>r.daysPassed),fg:new Set(rs.flatMap(r=>r.fgs)),wk:d3.min(rs,r=>r.idx)}),r=>r.MaterialID)
+    .sort((x,y)=>(y[1].m.risk==='Critical')-(x[1].m.risk==='Critical')||y[1].v-x[1].v);
+  const list=mats.slice(0,Math.max(7,Math.min(9,a.critMats.size))),mx=d3.max(list,d=>d[1].late)||1,rowsEl=SC.el('div','sc-first');
+  if(!list.length)SC.empty(o.first.body,'No shortages for the current filters');else{
+   const hd=SC.el('div','sc-row hd');for(const [t,c] of [['Material',''],['Order overdue by','sm-x'],['Needed','sm-x'],['Affects','sm-x'],['Value','r']])hd.append(SC.el('span',c,t));rowsEl.append(hd);
+   for(const [id,d] of list){const b=SC.el('button','sc-row');b.type='button';const fg=[...d.fg],nm=fg.length?M.P[fg[0]].ProductName:'—';
+    b.innerHTML=`<span><b>${SC.esc(d.m.name)}</b><small>${id} · ${SC.esc(d.m.sup)}</small><small class="ph">${d.late} days overdue</small></span><span class="sc-late sm-x ${d.m.risk==='Critical'?'c':''}"><i style="width:${Math.max(4,Math.round(d.late/mx*92))}px"></i>${d.late} days</span><span class="sm-x">${SC.short(M.weeks[d.wk].Week)}</span><span class="sm-x"><b>${SC.esc(nm)}</b><small>${fg.length>1?`and ${fg.length-1} more product${fg.length>2?'s':''}`:'1 product'}</small></span><span class="r">${f.egp(d.v).replace('EGP ','')}</span>`;
+    b.title=`${f.q(d.q)} ${d.m.uom} short, ${f.egp(d.v)}, lead time ${d.m.lt} days`;b.addEventListener('click',()=>{SC.sel.mat=id;SC.go('short')});rowsEl.append(b)}
+   const all=SC.el('button','sc-all',`See all ${mats.length} materials in shortage`);all.type='button';all.addEventListener('click',()=>SC.go('short'));o.first.body.replaceChildren(rowsEl,all)}
   // trend
   const demandW=byWeek(v,v.mps,r=>r.Demand),planW=byWeek(v,v.mps,r=>r.PlannedProduction),execW=byWeek(v,v.mps,r=>r.ExecutableProduction);
-  SC.lineChart(o.trend.body,wl(M,v.idxs),[{name:'Final demand',color:C.gray,values:demandW,area:true},{name:'Planned production (MPS)',color:C.blue,values:planW},{name:'Executable production (material-feasible)',color:C.bad,values:execW,dash:'4 3',w:1.5}],{h:230,tipTitle:i=>M.weeks[v.idxs[i]].Week,legend:true});
+  SC.lineChart(o.trend.body,wl(M,v.idxs),[{name:'Final demand',color:C.lgray,values:demandW},{name:'Planned production',color:C.blue,values:planW,w:2.4},{name:'Executable production',color:C.bad,values:execW,w:1.8}],{h:230,gap:[1,2],tipTitle:i=>M.weeks[v.idxs[i]].Week,legend:true});
   // health
   const fc=v.demand,near=fc.filter(r=>r.idx<v.snapIdx+4);const dv=near.length?SC.sum(near,r=>r.FinalDemand)/SC.sum(near,r=>r.ForecastDemand)*100-100:0;
   const lwShare=v.cap.length?a.overLW.length/v.cap.length*100:0;
   const H=[
    ['Demand',dTone(dv,5,12),`Orders ${f.p1(dv)} above forecast (next 4 wks)`,'mps'],
    ['Production',a.attain>=98?'ok':a.attain>=92?'warn':'bad',`Attainment ${f.p1(a.attain)} (executable ÷ planned)`,'mps'],
-   ['Materials',a.avail>=90?'ok':a.avail>=75?'warn':'bad',`${a.shortMats.size} materials short · ${f.p0(a.avail)} available`,'short'],
+   ['Materials',a.avail>=90?'ok':a.avail>=75?'warn':'bad',`${a.shortMats.size} short · ${a.riskMats.size} more at risk`,'short'],
    ['Procurement',a.immed.length===0&&a.latePOs.length<=2?'ok':a.immed.length<=10?'warn':'bad',`${a.immed.length} POs overdue to place · ${a.latePOs.length} late POs`,'proc'],
    ['Capacity',lwShare<5?'ok':lwShare<10?'warn':'bad',`${a.overLW.length} of ${v.cap.length} line-weeks over 100%`,'cap']];
   const hb=o.health.body;hb.replaceChildren();const hl=SC.el('div','sc-health');
-  for(const [n,t,m,pg] of H){const r=SC.el('div','sc-hrow');r.style.cursor='pointer';const lab=t==='ok'?'Healthy':t==='warn'?'Warning':'Critical';
-    r.innerHTML=`<b>${n}</b>${SC.pill(lab,t==='ok'?'ok':t==='warn'?'warn':'bad')}<span class="m">${SC.esc(m)}</span>`;r.addEventListener('click',()=>SC.go(pg));hl.append(r)}
+  for(const [n,t,m,pg] of H){const r=SC.el('button','sc-hrow');r.type='button';r.style.setProperty('--c',t==='ok'?C.ok:t==='warn'?C.warn:C.bad);
+    r.innerHTML=`<i></i><b>${n}</b><em>${t==='ok'?'Healthy':t==='warn'?'Watch':'Act now'}</em><span>${SC.esc(m)}</span>`;r.addEventListener('click',()=>SC.go(pg));hl.append(r)}
   hb.append(hl);
   SC.health=H.map(h=>({n:h[0],t:h[1]}));
-  // top shortages
-  const top=d3.rollups(a.shortRows,rs=>({v:SC.sum(rs,r=>r.shortV),q:SC.sum(rs,r=>r.ShortageQty),m:rs[0]}),r=>r.MaterialID).sort((x,y)=>y[1].v-x[1].v).slice(0,10);
-  SC.barH(o.top.body,top.map(([id,d])=>({label:`${id} ${d.m.name}`,v:d.v,color:d.m.risk==='Critical'?C.crit:C.bad,tip:`<b>${id} ${SC.esc(d.m.name)}</b><br>Shortage ${f.q(d.q)} ${d.m.uom} · ${f.egp(d.v)}<br>Supplier ${SC.esc(d.m.sup)} · LT ${d.m.lt} d`,onClick:()=>SC.go('short',{mat:id})})),{fmt:f.egp,valW:70});
+  // suppliers and late orders
+  SC.barH(o.sup.body,SC.rollup(a.shortRows,r=>r.supId,r=>r.shortV).sort((x,y)=>y.v-x.v).slice(0,6).map(d=>({label:M.S[d.k].SupplierName,v:d.v,color:C.bad,onClick:()=>SC.go('sup',{sup:d.k}),tip:`<b>${d.k} ${SC.esc(M.S[d.k].SupplierName)}</b><br>${f.egp(d.v)} short · risk ${M.S[d.k].SupplierRisk}`})),{fmt:f.egp,valW:70});
+  SC.barH(o.late.body,[...a.latePOs].sort((x,y)=>y.openValue-x.openValue).slice(0,6).map(p=>({label:p.name,v:p.openValue,color:C.warn,onClick:()=>SC.go('sup',{sup:p.SupplierID}),tip:`<b>${p.POID} ${SC.esc(p.name)}</b><br>${SC.esc(p.sup)}<br>Promised ${f.d(p.ExpectedDeliveryDate)}, now ${f.d(p.RevisedDeliveryDate)}`})),{fmt:f.egp,valW:70});
   // inventory status
   const cnt=d3.rollup(v.inv,x=>x.length,d=>d.status);const order=['Below Safety Stock','Low Coverage','Healthy','Excess'];
-  SC.barH(o.inv.body,order.map(s=>({label:s,v:cnt.get(s)||0,color:SC.statusColor[s]||C.gray,onClick:()=>SC.go('inv'),tip:`<b>${s}</b><br>${cnt.get(s)||0} materials${s==='Low Coverage'?'<br>coverage shorter than supplier lead time':s==='Excess'?'<br>coverage above lead time + 12 weeks':''}`})),{fmt:f.n,bh:24});
-  // capacity by plant
-  const pl=['P1','P2','P3'].map(p=>{const rs=v.cap.filter(r=>r.Plant===p);const rq=SC.sum(rs,r=>r.RequiredCapacityHours),av=SC.sum(rs,r=>r.AvailableCapacityHours);return {p,u:av?rq/av*100:null,rq,av}}).filter(d=>d.u!=null);
-  SC.barH(o.cap.body,pl.map(d=>({label:M.plantShort[d.p],full:M.plantFull[d.p],v:d.u,color:d.u>100?C.crit:d.u>95?'#d9692b':d.u>80?C.warn:C.ok,suffix:'%',onClick:()=>SC.go('cap',{plant:d.p}),tip:`<b>${M.plantFull[d.p]}</b><br>${f.p1(d.u)} utilization<br>${f.n(d.rq)} of ${f.n(d.av)} hrs`})),{fmt:f.n,max:Math.max(120,d3.max(pl,d=>d.u)),ref:100,refLabel:'100%',bh:26,axis:true});
+  SC.barH(o.inv.body,order.map(s=>({label:s,v:cnt.get(s)||0,color:SC.statusColor[s]||C.gray,onClick:()=>SC.go('inv'),tip:`<b>${s}</b><br>${cnt.get(s)||0} materials${s==='Low Coverage'?'<br>coverage shorter than supplier lead time':s==='Excess'?'<br>coverage above lead time + 12 weeks':''}`})),{fmt:f.n,bh:20,valW:30});
+  // busiest lines
+  const ln=d3.rollups(v.cap,rs=>rs.reduce((x,y)=>y.util>x.util?y:x),r=>r.ProductionLine).map(d=>d[1]).sort((x,y)=>y.util-x.util).slice(0,7);
+  SC.barH(o.cap.body,ln.map(r=>({label:`${r.ProductionLine} ${r.LineName}`,v:r.util,color:r.util>100?C.warn:C.lblue,suffix:`% ${SC.short(r.Week)}`,onClick:()=>SC.go('cap',{line:r.ProductionLine}),tip:`<b>${SC.esc(r.LineName)}</b>, ${SC.short(r.Week)}<br>${f.n(r.RequiredCapacityHours)} of ${f.n(r.AvailableCapacityHours)} hrs`})),{fmt:f.n,max:Math.max(120,d3.max(ln,d=>d.util)||0),ref:100,refLabel:'100%',axis:true,valW:76});
   // alerts
   const al=[];
   for(const r of a.shortRows.filter(r=>r.risk==='Critical'||r.risk==='High').sort((x,y)=>y.riskN-x.riskN||x.idx-y.idx||y.shortV-x.shortV).slice(0,60)){
@@ -91,7 +100,7 @@ SC.draw.overview=function(v){
   const ab=o.alerts.body;ab.replaceChildren();const box=SC.el('div','sc-alerts');
   if(!al.length)box.append(SC.el('div','sc-loading','No alerts for the current filters'));
   for(const x of al.slice(0,40)){const b=SC.el('button','sc-alert '+(x.tone==='warn'?'warn':''));b.type='button';b.innerHTML=`<span>${x.h}<small>${SC.esc(x.sub)}</small></span>`;b.addEventListener('click',x.go);box.append(b)}
-  ab.append(box);o.alerts.h3.textContent=`Critical alerts (${al.length})`;
+  ab.append(box);o.sum.textContent=`All alerts (${al.length})`;
 };
 // ---------------- MPS
 SC.init.mps=function(root){

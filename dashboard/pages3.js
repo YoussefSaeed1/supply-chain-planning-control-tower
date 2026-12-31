@@ -23,7 +23,7 @@ SC.draw.inv=function(v){
    {label:'Critical materials',value:f.n(crit.length),sub:'high-criticality, below safety stock or low coverage',tone:crit.length?'bad':'ok',go:()=>SC.go('short')}]);
   SC.barH(o.cat.body,SC.rollup(I,d=>d.m.MaterialCategory,d=>d.value).sort((x,y)=>y.v-x.v).map(d=>({label:d.k,v:d.v,onClick:()=>SC.set('matcat',v.F.matcat===d.k?'':d.k),dim:v.F.matcat&&v.F.matcat!==d.k})),{fmt:f.egp,valW:70,bh:16});
   const bins=[['0–2',0,2,C.bad],['2–4',2,4,C.warn],['4–6',4,6,C.ok],['6–8',6,8,C.ok],['8–12',8,12,C.ok],['12–20',12,20,C.blue],['20+',20,1e9,C.blue]];
-  SC.barV(o.dist.body,bins.map(b=>b[0]+' wks'),[{name:'Materials',color:C.blue,colors:bins.map(b=>b[3]),values:bins.map(([l,lo,hi])=>I.filter(d=>d.cov>=lo&&d.cov<hi).length),tfmt:f.n}],{h:210,yfmt:f.n,legend:false});
+  SC.barV(o.dist.body,bins.map(b=>b[0]),[{name:'Materials',color:C.blue,colors:bins.map(b=>b[3]),values:bins.map(([l,lo,hi])=>I.filter(d=>d.cov>=lo&&d.cov<hi).length),tfmt:f.n}],{h:210,yfmt:f.n,legend:false});
   const ssr=[...I].filter(d=>d.ss>0).map(d=>({...d,pct:d.avail/d.ss*100})).sort((x,y)=>x.pct-y.pct).slice(0,12);
   SC.barH(o.ss.body,ssr.map(d=>({label:`${d.id} ${d.m.MaterialName}`,v:d.pct,color:d.pct<100?C.bad:d.pct<150?C.warn:C.ok,suffix:'%',onClick:()=>{SC.sel.mat=d.id;SC.go('short')},tip:`<b>${d.id} ${SC.esc(d.m.MaterialName)}</b><br>Available ${f.q(d.avail)} vs safety stock ${f.q(d.ss)} ${d.m.UoM}`})),{fmt:f.n,ref:100,refLabel:'safety stock',bh:15,max:Math.max(150,d3.max(ssr,d=>d.pct)||0)});
   // scatter
@@ -48,7 +48,7 @@ SC.init.cap=function(root){
    trend:SC.card(g,{w:'w4',title:'Weekly capacity trend',note:'Average utilization across lines. Ramadan build-up drives the Jan–Mar peak.'}),
    ar:SC.card(g,{w:'w12',title:'Available vs required capacity',note:'Weekly hours. Dips in available hours are planned maintenance weeks.',h:210}),
    heat:SC.card(g,{w:'w12',title:'Utilization heatmap — production line × week',note:'Required ÷ available hours. Click a cell to see which products load the line that week.'}),
-   dr:SC.card(g,{w:'w5',title:'Line-week load breakdown',note:'Click a heatmap cell.'}),
+   dr:SC.card(g,{w:'w5',title:'Line-week load breakdown',note:'Opens on the busiest week. Click a heatmap cell to change it.'}),
    tbl:SC.card(g,{w:'w7',title:'Overloaded line-weeks',note:'Lines planned above 95% of available hours, most loaded first.'})};
 };
 SC.draw.cap=function(v){
@@ -70,14 +70,14 @@ SC.draw.cap=function(v){
   SC.heat(o.heat.body,hr,hc,(r,c)=>{const x=key.get(r.id+'|'+c.i);return x?x.util:null},{tip:d=>{const x=key.get(d.r.id+'|'+d.c.i);return x?`<b>${SC.esc(d.r.label)}</b> · ${x.Week}<br>${f.p1(x.util)} — ${x.CapacityStatus}<br>${f.n(x.RequiredCapacityHours)} of ${f.n(x.AvailableCapacityHours)} hrs${x.Maintenance?'<br>Planned maintenance':''}`:''},
     onCell:d=>{SC.sel.cell={line:d.r.id,idx:d.c.i};SC.redraw()},onRow:r=>SC.set('line',v.F.line===r.id?'':r.id)});
   // breakdown
-  const cb=o.dr.body;cb.replaceChildren();const sc=SC.sel.cell&&key.get(SC.sel.cell.line+'|'+SC.sel.cell.idx);
+  const cb=o.dr.body;cb.replaceChildren();const peak=[...v.cap].sort((x,y)=>y.util-x.util)[0],sc=(SC.sel.cell&&key.get(SC.sel.cell.line+'|'+SC.sel.cell.idx))||(peak&&key.get(peak.ProductionLine+'|'+peak.idx));
   if(sc){const rows=M.mps.filter(r=>M.P[r.ProductID].ProductionLine===sc.ProductionLine&&r.idx===sc.idx&&r.PlannedProduction>0).map(r=>{const p=M.P[r.ProductID];return {p:r.ProductID,name:r.name,q:r.PlannedProduction,h:r.PlannedProduction/p.RunRate+r.PlannedProduction/p.StandardBatchSize*p.ChangeoverHrs,b:r.PlannedProduction/p.StandardBatchSize}});
     const hd=SC.el('div','n',`${sc.ProductionLine} ${sc.LineName} · ${sc.Week} · ${f.p1(sc.util)} (${f.n(sc.RequiredCapacityHours)} of ${f.n(sc.AvailableCapacityHours)} hrs)`);hd.style.marginBottom='6px';const t=SC.el('div');cb.append(hd,t);
     SC.table(t,{rows,max:30,sort:{k:'h',dir:'desc'},cols:[{k:'name',label:'Product',f:r=>r.p+' '+r.name},{k:'q',label:'Cases',num:true,f:r=>f.n(r.q)},{k:'b',label:'Batches',num:true,f:r=>f.n1(r.b)},{k:'h',label:'Hours',num:true,f:r=>f.n1(r.h)}]})}
   else cb.append(SC.el('div','sc-loading','Select a cell in the heatmap'));
   SC.table(o.tbl.body,{rows:v.cap.filter(r=>r.util>95),max:100,sort:{k:'util',dir:'desc'},placeholder:'Search line, week…',onRow:r=>{SC.sel.cell={line:r.ProductionLine,idx:r.idx};SC.redraw()},cols:[
    {k:'idx',label:'Week',f:r=>SC.short(r.Week),txt:r=>r.Week},{k:'ProductionLine',label:'Line',f:r=>r.ProductionLine+' '+r.LineName},{k:'AvailableCapacityHours',label:'Available hrs',num:true,f:r=>f.n(r.AvailableCapacityHours)},{k:'RequiredCapacityHours',label:'Required hrs',num:true,f:r=>f.n(r.RequiredCapacityHours)},
-   {k:'util',label:'Util.',num:true,f:r=>f.p1(r.util),cls:r=>r.util>100?'bad':'warn'},{k:'CapacityStatus',label:'Status',cls:r=>r.util>100?'bad':'warn'},{k:'Maintenance',label:'Maintenance',f:r=>r.Maintenance?'Yes':''}]});
+   {k:'util',label:'Util.',num:true,f:r=>f.p1(r.util),cls:r=>r.util>100?'bad':'warn'},{k:'CapacityStatus',label:'Status',cls:r=>r.util>100?'bad':'warn'},{k:'Maintenance',label:'Maint.',f:r=>r.Maintenance?'Yes':''}]});
 };
 // ---------------- SUPPLIERS
 SC.init.sup=function(root){

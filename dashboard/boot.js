@@ -1,11 +1,14 @@
 (function(){
 const SC=window.SC,f=SC.fmt;
-const TABS=[['overview','Executive overview'],['mps','MPS'],['mrp','MRP'],['short','Shortage control tower'],['proc','Procurement'],['inv','Inventory'],['cap','Capacity'],['sup','Suppliers'],['about','About this project']];
+const TABS=[['overview','Overview'],['mps','Production plan (MPS)'],['mrp','Materials (MRP)'],['short','Shortages'],['proc','Procurement'],['inv','Inventory'],['cap','Capacity'],['sup','Suppliers'],['about','About this project']];
 const $=id=>document.getElementById(id);
 let built=false;const inited={};
 SC.redraw=()=>render();
-function buildNav(){const nav=$('sc-nav');for(const [id,l] of TABS){const b=SC.el('button',null,l);b.type='button';b.dataset.t=id;b.setAttribute('role','tab');b.addEventListener('click',()=>{SC.set('tab',id==='overview'?'':id);dash.setLink(id)});nav.append(b)}}
+const GROUP={overview:'',mps:'Plan',short:'Act',inv:'Watch',about:'Project'};
+const ASK={overview:'What will stop production, and what do we order first?',mps:'Can we make what customers need?',mrp:'Which materials does the plan need?',short:'Which materials will stop a line?',proc:'What should we order, and when?',inv:'Where is stock too low or too high?',cap:'Which lines are overloaded, and when?',sup:'Which suppliers put the plan at risk?',about:'About this project'};
+function buildNav(){const nav=$('sc-nav');for(const [id,l] of TABS){if(GROUP[id])nav.append(SC.el('em',null,GROUP[id]));const b=SC.el('button',null,l);b.type='button';b.dataset.t=id;b.setAttribute('role','tab');b.addEventListener('click',()=>{SC.set('tab',id==='overview'?'':id);dash.setLink(id)});nav.append(b)}}
 const FIL=[['period','Planning period'],['month','Month'],['week','Week'],['plant','Plant'],['line','Production line'],['cat','Product category'],['prod','Product'],['matcat','Material category'],['mat','Material'],['sup','Supplier'],['risk','Risk level']];
+const MAIN=['period','plant','cat','risk'];
 function options(M,v,k){const F=v.F,uniq=a=>[...new Set(a)];
   switch(k){
    case 'period':return [['','All 36 weeks'],['4','Next 4 weeks'],['8','Next 8 weeks'],['13','Next 13 weeks'],['26','Next 26 weeks']];
@@ -19,7 +22,8 @@ function options(M,v,k){const F=v.F,uniq=a=>[...new Set(a)];
    case 'mat':return M.materials.filter(m=>(!F.plant||m.Plant===F.plant)&&(!F.matcat||m.MaterialCategory===F.matcat)&&(!F.sup||m.SupplierID===F.sup)).map(m=>[m.MaterialID,`${m.MaterialID} ${m.MaterialName}`]);
    case 'sup':return M.suppliers.map(s=>[s.SupplierID,`${s.SupplierID} ${s.SupplierName}`]);
    case 'risk':return SC.RL.slice(1).map(r=>[r,r]);}}
-function buildFilters(){const box=$('sc-filters');SC.fsel={};for(const [k,l] of FIL){const lb=SC.el('label',null,l);const s=SC.el('select');s.setAttribute('aria-label',l);s.addEventListener('change',()=>SC.set(k,s.value));lb.append(s);box.append(lb);SC.fsel[k]=s}}
+function buildFilters(){const box=$('sc-filters');SC.fsel={};for(const [k,l] of [...FIL].sort((a,b)=>MAIN.includes(b[0])-MAIN.includes(a[0]))){const lb=SC.el('label',MAIN.includes(k)?'':'x',l);const s=SC.el('select');s.setAttribute('aria-label',l);s.addEventListener('change',()=>SC.set(k,s.value));lb.append(s);box.append(lb);SC.fsel[k]=s}
+  const b=SC.el('button','sc-more-btn','More filters');b.type='button';b.setAttribute('aria-expanded','false');b.addEventListener('click',()=>{const on=box.classList.toggle('open');b.textContent=on?'Fewer filters':'More filters';b.setAttribute('aria-expanded',on)});box.append(b)}
 function updFilters(M,v){for(const [k,l] of FIL){const s=SC.fsel[k],opts=options(M,v,k),sig=JSON.stringify(opts);if(s._sig!==sig){s.replaceChildren(new Option(k==='period'?'All 36 weeks':'All',''),...opts.filter(o=>!(k==='period'&&o[0]==='')).map(o=>new Option(o[1],o[0])));s._sig=sig}
   s.value=v.F[k]||'';s.classList.toggle('on',!!v.F[k])}
   const bar=$('sc-fbar');bar.replaceChildren();const act=FIL.filter(([k])=>v.F[k]);
@@ -72,11 +76,23 @@ function render(){
   const root=$('pg-'+tab);
   const isData=tab!=='about';$('sc-filters').hidden=!isData;$('sc-fbar').hidden=!isData;
   if(!inited[tab]){inited[tab]=true;if(SC.init[tab])SC.init[tab](root)}
-  if(tab==='about')about(M);else SC.draw[tab](v);
+  if(tab==='about')about(M);else{SC.draw[tab](v);if(innerWidth>900)SC.fit(root)}
   // header takeaway + nav badge
   const a=SC.agg(v);const worst=[...v.cap].sort((x,y)=>y.util-x.util)[0];
-  $('sc-take').textContent=`${a.shortMats.size} of ${a.nMat} materials face a shortage, ${a.immed.length} recommended POs should already have been placed, and ${worst?`${worst.ProductionLine} peaks at ${Math.round(worst.util)}% capacity in ${SC.short(worst.Week)}`:'no capacity data in view'}.`;
+  $('sc-title').textContent=ASK[tab];
+  const n=(x,one,many)=>`${f.n(x)} ${x===1?one:many}`;
+  const say={overview:()=>`${n(a.critMats.size,'critical material is','critical materials are')} short, and ${n(a.immed.length,'order','orders')} should already have been placed. Materials allow ${f.p1(a.attain)} of the production plan.`,
+   mps:()=>`Material limits hold production to ${f.p1(a.attain)} of the plan: ${f.c(a.exec)} of ${f.c(a.planned)} cases.`,
+   mrp:()=>`The plan needs ${f.egp(a.grossV)} of materials. Stock and open orders leave ${f.egp(a.netV)} uncovered.`,
+   short:()=>a.shortMats.size?`${a.shortMats.size} of ${a.nMat} materials are short, worth ${f.egp(a.shortV)}. A normal order can no longer arrive in time.`:'No materials are short in this view.',
+   proc:()=>`${n(a.immed.length,'order is','orders are')} overdue and ${a.urgent.length-a.immed.length} more due this week, worth ${f.egp(SC.sum(a.urgent,r=>r.EstPurchaseValue))} together.`,
+   inv:()=>`${v.inv.filter(d=>d.status==='Below Safety Stock').length} of ${v.inv.length} materials are below safety stock, and ${v.inv.filter(d=>d.status==='Excess').length} hold excess stock.`,
+   cap:()=>worst?`${n(a.overLW.length,'line-week is','line-weeks are')} over 100%. ${worst.ProductionLine} peaks at ${Math.round(worst.util)}% in ${SC.short(worst.Week)}.`:'No capacity data in view.',
+   sup:()=>`${a.hiSup.length} of ${v.sups.length} suppliers are high risk, and ${n(a.latePOs.length,'order is','orders are')} already late.`,
+   about:()=>'How the planning model works, and what it assumes.'};
+  $('sc-take').textContent=say[tab]();
   const sb=document.querySelector('#sc-nav button[data-t=short]');let bd=sb.querySelector('.badge');if(!bd){bd=SC.el('span','badge');sb.append(bd)}bd.textContent=a.shortMats.size;bd.hidden=!a.shortMats.size;
 }
 dash.onData(render);
+if(document.fonts&&document.fonts.ready)document.fonts.load('12px Geist').then(()=>{if(built)render()}).catch(()=>{});
 })();

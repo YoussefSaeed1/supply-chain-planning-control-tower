@@ -65,10 +65,10 @@ SC.init.short=function(root){
   const k=SC.el('div','sc-kpis');const dr=SC.el('div');root.append(k,dr);const g=SC.grid(root);
   SC.st={k,dr,
    top:SC.card(g,{w:'w4',title:'Top shortages',note:'By shortage value (EGP). Click a bar to open the material.'}),
-   wk:SC.card(g,{w:'w4',title:'Shortages by week',note:'Value of shortages by the week the material is needed.'}),
-   plant:SC.card(g,{w:'w4',title:'Shortages by plant',note:'Click to filter.'}),
    sup:SC.card(g,{w:'w4',title:'Shortages by supplier',note:'Colour = supplier risk. Click to open the supplier.'}),
-   cat:SC.card(g,{w:'w4',title:'Shortages by material category',note:'Value (EGP).'}),
+   cat:SC.card(g,{w:'w4',title:'Shortages by material category',note:'Ten largest, by value (EGP). Click to filter.'}),
+   wk:SC.card(g,{w:'w4',title:'Shortages by week',note:'Value by the week the material is needed. There are none after the last week shown.'}),
+   plant:SC.card(g,{w:'w4',title:'Shortages by plant',note:'Click to filter.'}),
    tl:SC.card(g,{w:'w4',title:'Why it can’t be fixed by normal ordering',note:'Shortages by days the order date has already passed.'}),
    time:SC.card(g,{w:'w12',title:'Critical material timeline',note:'Each dot is a week with a shortage; the grey band is the window until a new PO could physically arrive (lead time).'}),
    tbl:SC.card(g,{w:'w12',title:'Exception table',note:'One row per material-week with a shortage. Click a row to drill from material to supplier, open POs and BOM usage.'})};
@@ -95,26 +95,27 @@ SC.draw.short=function(v){
     const b2=SC.el('button','sc-reset','Filter dashboard to this supplier');b2.type='button';b2.addEventListener('click',()=>SC.go('sup',{sup:sm.SupplierID}));p.append(b2);dr.append(p)}
   // charts
   const byMat=d3.rollups(rows,rs=>({v:SC.sum(rs,r=>r.shortV),q:SC.sum(rs,r=>r.ShortageQty),m:rs[0]}),r=>r.MaterialID).sort((x,y)=>y[1].v-x[1].v);
-  SC.barH(o.top.body,byMat.slice(0,12).map(([id,d])=>({label:`${id} ${d.m.name}`,v:d.v,color:d.m.risk==='Critical'?C.crit:C.bad,onClick:()=>{SC.sel.mat=id;SC.redraw()},tip:`<b>${id} ${SC.esc(d.m.name)}</b><br>${f.q(d.q)} ${d.m.uom} short · ${f.egp(d.v)}`})),{fmt:f.egp,valW:70,bh:16});
-  SC.barV(o.wk.body,wl(M,v.idxs),[{name:'Shortage value',color:C.bad,values:byWeek(v,rows,r=>r.shortV),tfmt:f.egp}],{h:210,tipTitle:i=>M.weeks[v.idxs[i]].Week});
+  SC.barH(o.top.body,byMat.slice(0,10).map(([id,d])=>({label:`${id} ${d.m.name}`,v:d.v,color:d.m.risk==='Critical'?C.crit:C.bad,onClick:()=>{SC.sel.mat=id;SC.redraw()},tip:`<b>${id} ${SC.esc(d.m.name)}</b><br>${f.q(d.q)} ${d.m.uom} short · ${f.egp(d.v)}`})),{fmt:f.egp,valW:70,bh:16});
+  const lastS=d3.max(rows,r=>r.idx),wI=v.idxs.filter(i=>lastS==null||i<=Math.max(lastS,v.idxs[0]+3));
+  SC.barV(o.wk.body,wl(M,wI),[{name:'Shortage value',color:C.bad,values:byWeek(v,rows,r=>r.shortV).slice(0,wI.length),tfmt:f.egp}],{h:210,tipTitle:i=>M.weeks[wI[i]].Week});
   SC.barH(o.plant.body,['P1','P2','P3'].map(p=>({label:M.plantShort[p],full:M.plantFull[p],v:SC.sum(rows.filter(r=>r.Plant===p),r=>r.shortV),color:C.bad,onClick:()=>SC.set('plant',v.F.plant===p?'':p),dim:v.F.plant&&v.F.plant!==p})),{fmt:f.egp,valW:70,bh:24});
   const sp=SC.rollup(rows,r=>r.supId,r=>r.shortV).sort((x,y)=>y.v-x.v).slice(0,10);
   SC.barH(o.sup.body,sp.map(d=>({label:`${d.k} ${M.S[d.k].SupplierName}`,v:d.v,color:SC.statusColor[M.S[d.k].SupplierRisk],onClick:()=>SC.go('sup',{sup:d.k}),tip:`<b>${SC.esc(M.S[d.k].SupplierName)}</b><br>${f.egp(d.v)} · risk ${M.S[d.k].SupplierRisk} · OTIF ${M.S[d.k].OTIFPercentage}%`})),{fmt:f.egp,valW:70,bh:16});
-  SC.barH(o.cat.body,SC.rollup(rows,r=>r.cat,r=>r.shortV).sort((x,y)=>y.v-x.v).map(d=>({label:d.k,v:d.v,color:C.bad,onClick:()=>SC.set('matcat',v.F.matcat===d.k?'':d.k)})),{fmt:f.egp,valW:70,bh:16});
+  SC.barH(o.cat.body,SC.rollup(rows,r=>r.cat,r=>r.shortV).sort((x,y)=>y.v-x.v).slice(0,10).map(d=>({label:d.k,v:d.v,color:C.bad,onClick:()=>SC.set('matcat',v.F.matcat===d.k?'':d.k)})),{fmt:f.egp,valW:70,bh:16});
   const bk=[['≤ 7 days',0,7],['8–21 days',8,21],['22–42 days',22,42],['> 42 days',43,999]];
   SC.barH(o.tl.body,bk.map(([l,a_,b_])=>({label:l,v:SC.sum(rows.filter(r=>r.daysPassed>=a_&&r.daysPassed<=b_),r=>r.shortV),color:l==='> 42 days'?C.crit:C.bad})),{fmt:f.egp,valW:70,bh:24,});
   // timeline
   const tm=byMat.slice(0,18).map(([id,d])=>{const rs=rows.filter(r=>r.MaterialID===id);const rec=Math.min(M.nW-1,Math.ceil(d.m.lt/7)-1);const first=d3.min(rs,r=>r.idx);
     return {id,label:`${id} ${d.m.name}`,spans:[{from:first,to:Math.max(first,rec),color:C.gray,tip:`<b>${id}</b> exposure until ${SC.short(M.weeks[Math.max(first,rec)].Week)} (lead time ${d.m.lt} d)`}],
       marks:rs.map(r=>({at:r.idx,color:r.risk==='Critical'?C.crit:C.bad,r:4+Math.min(8,Math.sqrt(r.shortV)/450),tip:`<b>${id} ${SC.esc(d.m.name)}</b><br>${SC.short(r.Week)}: ${f.q(r.ShortageQty)} ${r.uom} short (${f.egp(r.shortV)})<br>Order date passed ${r.daysPassed} d ago`}))}});
-  const tw=SC.el('div');o.time.body.replaceChildren(tw);SC.timeline(tw,tm,M.nW,M.weeks.map(w=>SC.short(w.Week)),{onRow:r=>{SC.sel.mat=r.id;SC.redraw();dr.scrollIntoView({block:'nearest'})}});
+  const tw=SC.el('div');o.time.body.replaceChildren(tw);SC.timeline(tw,tm,Math.min(M.nW,(d3.max(tm,t=>Math.max(t.spans[0].to,d3.max(t.marks,m=>m.at)))||6)+2),M.weeks.map(w=>SC.short(w.Week)),{onRow:r=>{SC.sel.mat=r.id;SC.redraw();dr.scrollIntoView({block:'nearest'})}});
   // table
   const T=rows.map(r=>{const im=SC.impact(r,M);return {...r,impC:im.c,impFG:im.fgs}});
   SC.table(o.tbl.body,{rows:T,max:300,sort:{k:'shortV',dir:'desc'},placeholder:'Search material, supplier, product…',sel:r=>r.MaterialID===SC.sel.mat,onRow:r=>{SC.sel.mat=r.MaterialID;SC.redraw();dr.scrollIntoView({block:'nearest'})},cols:[
-   {k:'MaterialID',label:'Material'},{k:'name',label:'Description'},{k:'type',label:'Type'},{k:'Plant',label:'Plant'},{k:'GrossRequirement',label:'Required qty',num:true,f:r=>f.q(r.GrossRequirement)},{k:'AvailableInventory',label:'Available inv.',num:true,f:r=>f.q(r.AvailableInventory)},
-   {k:'ScheduledReceipts',label:'Sched. receipts',num:true,f:r=>f.q(r.ScheduledReceipts)},{k:'ShortageQty',label:'Shortage qty',num:true,f:r=>f.q(r.ShortageQty),cls:()=>'bad'},{k:'WeekStart',label:'Required date',f:r=>f.ds(r.WeekStart)},
-   {k:'sup',label:'Supplier',f:r=>r.supId+' '+r.sup},{k:'lt',label:'Lead time',num:true,f:r=>r.lt+' d'},{k:'impFG',label:'Affected finished goods',f:r=>{const l=SC.list(r.impFG);return SC.join(l.slice(0,3))+(l.length>3?` +${l.length-3}`:'')}},
-   {k:'impC',label:'Production impact',num:true,f:r=>r.impC?`${f.n(Math.round(r.impC/10)*10)} cases`:'—',tip:'Planned cases of affected products that cannot be supported by this material'},{k:'riskN',label:'Risk level',f:r=>r.risk,cls:r=>r.risk==='Critical'?'bad':'warn'}]});
+   {k:'MaterialID',label:'Material',f:r=>r.MaterialID+' '+r.name},{k:'shortV',label:'Value (EGP)',num:true,f:r=>f.egp(r.shortV).replace('EGP ','')},{k:'Plant',label:'Plant'},{k:'GrossRequirement',label:'Required',num:true,f:r=>f.q(r.GrossRequirement)},{k:'AvailableInventory',label:'Available',num:true,f:r=>f.q(r.AvailableInventory)},
+   {k:'ShortageQty',label:'Short',num:true,f:r=>f.q(r.ShortageQty),cls:()=>'bad'},{k:'WeekStart',label:'Needed',f:r=>f.ds(r.WeekStart)},
+   {k:'sup',label:'Supplier'},{k:'lt',label:'Lead time',num:true,f:r=>r.lt+' d'},{k:'impFG',label:'Products',f:r=>{const l=SC.list(r.impFG);return SC.join(l.slice(0,1))+(l.length>1?` +${l.length-1}`:'')}},
+   {k:'impC',label:'Cases blocked',num:true,f:r=>r.impC?f.n(Math.round(r.impC/10)*10):'—',tip:'Planned cases of affected products that cannot be supported by this material'},{k:'riskN',label:'Risk',f:r=>r.risk,cls:r=>r.risk==='Critical'?'bad':'warn'}]});
 };
 // ---------------- PROCUREMENT
 SC.init.proc=function(root){
@@ -123,7 +124,7 @@ SC.init.proc=function(root){
    wk:SC.card(g,{w:'w8',title:'Purchase requirement by week',note:'Recommended PO value (EGP) by required delivery week, coloured by urgency.'}),
    po:SC.card(g,{w:'w4',title:'Open PO status',note:'Open value (EGP) by PO status. Late = promised date passed.'}),
    sup:SC.card(g,{w:'w4',title:'Purchase requirement by supplier',note:'Recommended PO value (EGP). Click to open the supplier.'}),
-   cat:SC.card(g,{w:'w4',title:'Purchase requirement by category',note:'Recommended PO value (EGP). Click to filter.'}),
+   cat:SC.card(g,{w:'w4',title:'Purchase requirement by category',note:'Ten largest, recommended PO value (EGP). Click to filter.'}),
    lt:SC.card(g,{w:'w4',title:'Supplier lead time analysis',note:'Average lead time (days). Order date = required delivery date − lead time.'}),
    tbl:SC.card(g,{w:'w12',title:'Recommended purchasing',note:'PO quantity = net requirement and cover target, rounded up to MOQ multiples. Red order dates have already passed: expedite or spot-buy.'}),
    po2:SC.card(g,{w:'w12',title:'Open purchase orders',note:'Scheduled receipts feeding MRP. Late POs are re-promised at ~1–2 weeks.'})};
@@ -140,13 +141,13 @@ SC.draw.proc=function(v){
   SC.barH(o.po.body,['Open','Partially Received','Late'].map(s=>{const d=(ps.find(x=>x[0]===s)||[0,{v:0,n:0}])[1];return {label:`${s} (${d.n})`,v:d.v,color:SC.statusColor[s],tip:`<b>${s}</b><br>${d.n} POs · ${f.egp(d.v)}`}}),{fmt:f.egp,valW:70,bh:24});
   const sp=SC.rollup(need,r=>r.SupplierID,r=>r.EstPurchaseValue).sort((x,y)=>y.v-x.v).slice(0,10);
   SC.barH(o.sup.body,sp.map(d=>({label:`${d.k} ${M.S[d.k].SupplierName}`,v:d.v,onClick:()=>SC.go('sup',{sup:d.k})})),{fmt:f.egp,valW:70,bh:16});
-  SC.barH(o.cat.body,SC.rollup(need,r=>r.cat,r=>r.EstPurchaseValue).sort((x,y)=>y.v-x.v).map(d=>({label:d.k,v:d.v,onClick:()=>SC.set('matcat',v.F.matcat===d.k?'':d.k)})),{fmt:f.egp,valW:70,bh:16});
+  SC.barH(o.cat.body,SC.rollup(need,r=>r.cat,r=>r.EstPurchaseValue).sort((x,y)=>y.v-x.v).slice(0,10).map(d=>({label:d.k,v:d.v,onClick:()=>SC.set('matcat',v.F.matcat===d.k?'':d.k)})),{fmt:f.egp,valW:70,bh:16});
   SC.barH(o.lt.body,[...v.sups].sort((x,y)=>y.AverageLeadTime-x.AverageLeadTime).slice(0,12).map(s=>({label:`${s.SupplierID} ${s.SupplierName}`,v:s.AverageLeadTime,color:s.AverageLeadTime>45?C.bad:s.AverageLeadTime>=28?C.warn:C.blue,suffix:' d',onClick:()=>SC.go('sup',{sup:s.SupplierID})})),{fmt:f.n,valW:44,bh:15});
   const cl=r=>r.Urgency==='Order Immediately'?'bad':r.Urgency==='Order This Week'?'warn':'';
   SC.table(o.tbl.body,{rows:v.recs,max:300,sort:{k:'RecommendedOrderDate',dir:'asc'},placeholder:'Search material, supplier, urgency…',cols:[
-   {k:'MaterialID',label:'Material',f:r=>r.MaterialID+' '+r.name},{k:'sup',label:'Supplier',f:r=>r.SupplierID+' '+r.sup},{k:'NetRequirement',label:'Net req.',num:true,f:r=>f.q(r.NetRequirement)},{k:'MinimumOrderQty',label:'MOQ',num:true,f:r=>f.q(r.MinimumOrderQty)},
-   {k:'RecommendedPOQty',label:'Recommended PO qty',num:true,f:r=>f.q(r.RecommendedPOQty)},{k:'RequiredDeliveryDate',label:'Required delivery',f:r=>f.d(r.RequiredDeliveryDate)},{k:'LeadTimeDays',label:'Lead time',num:true,f:r=>r.LeadTimeDays+' d'},
-   {k:'RecommendedOrderDate',label:'Order date',f:r=>r.RecommendedOrderDate?f.d(r.RecommendedOrderDate)+(r.daysPassed>0?` (passed ${r.daysPassed} d)`:''):'—',cls:r=>r.daysPassed>0?'bad':''},{k:'Urgency',label:'Urgency',cls:cl},{k:'EstPurchaseValue',label:'Est. value',num:true,f:r=>f.egp(r.EstPurchaseValue)}]});
+   {k:'MaterialID',label:'Material',f:r=>r.MaterialID+' '+r.name},{k:'sup',label:'Supplier'},{k:'NetRequirement',label:'Net req.',num:true,f:r=>f.q(r.NetRequirement)},{k:'MinimumOrderQty',label:'MOQ',num:true,f:r=>f.q(r.MinimumOrderQty)},
+   {k:'RecommendedPOQty',label:'PO qty',num:true,f:r=>f.q(r.RecommendedPOQty)},{k:'RequiredDeliveryDate',label:'Needed by',f:r=>f.d(r.RequiredDeliveryDate)},{k:'LeadTimeDays',label:'Lead time',num:true,f:r=>r.LeadTimeDays+' d'},
+   {k:'RecommendedOrderDate',label:'Order date',f:r=>r.RecommendedOrderDate?(r.daysPassed>0?`${f.ds(r.RecommendedOrderDate)}, ${r.daysPassed} d late`:f.d(r.RecommendedOrderDate)):'—',cls:r=>r.daysPassed>0?'bad':''},{k:'Urgency',label:'Urgency',cls:cl},{k:'EstPurchaseValue',label:'Est. value',num:true,f:r=>f.egp(r.EstPurchaseValue)}]});
   SC.table(o.po2.body,{rows:v.pos.filter(p=>p.OpenQuantity>0),max:200,sort:{k:'ExpectedDeliveryDate',dir:'asc'},placeholder:'Search PO, material, supplier…',cols:[
    {k:'POID',label:'PO'},{k:'name',label:'Material',f:r=>r.MaterialID+' '+r.name},{k:'sup',label:'Supplier',f:r=>r.SupplierID+' '+r.sup},{k:'OrderDate',label:'Order date',f:r=>f.d(r.OrderDate)},{k:'ExpectedDeliveryDate',label:'Expected',f:r=>f.d(r.ExpectedDeliveryDate)},
    {k:'POQuantity',label:'PO qty',num:true,f:r=>f.q(r.POQuantity)},{k:'ReceivedQuantity',label:'Received',num:true,f:r=>f.q(r.ReceivedQuantity)},{k:'OpenQuantity',label:'Open',num:true,f:r=>f.q(r.OpenQuantity)},{k:'openValue',label:'Open value',num:true,f:r=>f.egp(r.openValue)},

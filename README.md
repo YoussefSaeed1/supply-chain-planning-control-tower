@@ -10,9 +10,9 @@ An interactive control tower that connects demand, Master Production Scheduling 
 
 > **Synthetic data used for demonstration purposes only.** This is a portfolio project about a fictional manufacturer ("Delta Consumer Products"). It uses no data from any real company and was not built for a real employer or production environment.
 
-| Executive overview | Shortage control tower | Capacity planning |
+| Overview | Shortages | Capacity |
 |---|---|---|
-| ![Executive overview](docs/screenshots/01-executive-overview.jpg) | ![Shortage control tower](docs/screenshots/02-shortage-control-tower.jpg) | ![Capacity planning](docs/screenshots/03-capacity-planning.jpg) |
+| ![Overview: what will stop production and what to order first](docs/screenshots/01-executive-overview.jpg) | ![Shortages](docs/screenshots/02-shortage-control-tower.jpg) | ![Capacity](docs/screenshots/03-capacity-planning.jpg) |
 
 ## Business problem
 
@@ -36,7 +36,9 @@ Demand → MPS → BOM explosion → gross material requirements → inventory a
 
 ## Dashboard pages
 
-Executive Overview · MPS · MRP · Shortage Control Tower · Procurement Planning · Inventory Analysis · Capacity Planning · Supplier Performance & Risk · About This Project
+Overview · Production plan (MPS) · Materials (MRP) · Shortages · Procurement · Inventory · Capacity · Suppliers · About this project
+
+Each page opens with the question it answers and a one-line answer that follows the filters. The overview lists the materials to order first, with days overdue, products affected and shortage value.
 
 Global filters (period, month, week, plant, line, product category, product, material category, material, supplier, risk level), cross-filtering and drill-downs (material → supplier → open POs → BOM usage).
 

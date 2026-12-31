@@ -5,7 +5,7 @@ const cmp=v=>{if(v==null||isNaN(v))return '—';const a=Math.abs(v);if(a<1000)re
 SC.fmt={n:v=>v==null||isNaN(v)?'—':d3.format(',.1~f')(v),n1:v=>v==null||isNaN(v)?'—':d3.format(',.1f')(v),c:cmp,egp:v=>'EGP '+cmp(v),p0:v=>d3.format('.0f')(v)+'%',p1:v=>d3.format('.1~f')(v)+'%',
   q:v=>{if(v==null||isNaN(v))return '—';const a=Math.abs(v);return a>=1e5?cmp(v):a<10?d3.format(',.1~f')(v):d3.format(',.0f')(v)},d:s=>s?d3.utcFormat('%d %b %Y')(new Date(s)):'—',ds:s=>s?d3.utcFormat('%d %b')(new Date(s)):'—',
   days:v=>d3.format(',.0f')(v)+' d',wks:v=>d3.format(',.1f')(v)+' wks',hrs:v=>cmp(v)+' hrs'};
-SC.C={ok:'#2f8f63',warn:'#d89a2b',bad:'#c8433a',crit:'#8f1d1d',blue:'#3b6fa8',gray:'#8a929c',lblue:'#9db8d6',lgray:'#c5cad1'};
+SC.C={ok:'#2c9a76',warn:'#d9952b',bad:'#d6493d',crit:'#a32a26',blue:'#2f6bb3',gray:'#8596a0',lblue:'#9cbfe4',lgray:'#c3ced3'};
 SC.statusColor={Healthy:SC.C.ok,'High Utilization':SC.C.warn,'Capacity Risk':'#d9692b','Over Capacity':SC.C.crit,Risk:SC.C.warn,Shortage:SC.C.bad,'At Risk':SC.C.warn,Warning:SC.C.warn,Critical:SC.C.bad,Low:SC.C.ok,Medium:SC.C.warn,High:SC.C.bad,
   'Low Coverage':SC.C.warn,Excess:SC.C.blue,'Below Safety Stock':SC.C.bad,'Order Immediately':SC.C.bad,'Order This Week':SC.C.warn,Upcoming:SC.C.blue,Covered:SC.C.gray,Open:SC.C.blue,'Partially Received':SC.C.warn,Late:SC.C.bad,Received:SC.C.ok};
 SC.statusColor.Critical=SC.C.crit;
